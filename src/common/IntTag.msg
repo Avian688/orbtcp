@@ -35,6 +35,8 @@ class IntMetaData extends cObject
 	bool separateQueueingDelay = false; // Simulator format discriminator, not another modeled wire field
 	unsigned int pintTotalFlowCountCode; // Configurable-width N, present in every PINT record
 	unsigned int pintInitialFlowCountCode; // Optional configurable-width S during startup
+	uint16_t pintShuffleGrantCode = 0; // Optional signed rate grant from the current PINT winner
+	uint32_t pintShuffleSerial; // Sender's transmission serial, echoed with the grant
 }
 
 class IntTag extends TagBase

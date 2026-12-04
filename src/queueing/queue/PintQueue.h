@@ -17,6 +17,8 @@
 #include "inet/transportlayer/tcp_common/TcpHeader_m.h"
 
 namespace inet {
+class IntTag;
+
 namespace queueing {
 
 /**
@@ -91,7 +93,7 @@ class PintQueue : public PacketQueue
 
     // Variant-specific telemetry runs after normal bottleneck selection.
     virtual void processTelemetryExtension(const Ptr<tcp::TcpHeader>& header,
-            uint64_t payloadBytes, double bandwidthBytesPerSecond, bool selectedBottleneck) {}
+            IntTag& intTag, uint64_t payloadBytes, double bandwidthBytesPerSecond, bool selectedBottleneck) {}
 
     virtual void processMeasurementTimer();
     virtual void scheduleMeasurementTimer();

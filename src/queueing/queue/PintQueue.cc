@@ -511,7 +511,6 @@ Packet *PintQueue::pullPacket(cGate *gate)
         auto tcpHeader = packet->removeAtFront<tcp::TcpHeader>();
         const uint64_t tcpPayloadBytes = packet->getByteLength();
         double localUtilization = 0;
-        bool selectedBottleneck = false;
 
 
         if (tcpPayloadBytes > 0) {
@@ -544,6 +543,7 @@ Packet *PintQueue::pullPacket(cGate *gate)
                 // legacy ACKs still sum both directions in the original field.
                 // Neither ACK format replaces the forward bottleneck record.
                 if (tcpPayloadBytes > 0) {
+                    bool selectedBottleneck = false;
                     const int hopId = getParentModule()->getParentModule()->getId();
                     const uint16_t power = encodePintUtilization(localUtilization);
                     const double decodedUtilization = pintBits == 0 ?
@@ -582,6 +582,8 @@ Packet *PintQueue::pullPacket(cGate *gate)
                             (decodedUtilization == intData.getPintUtilization() &&
                             localFairShare < currentFairShare)) {
                         selectedBottleneck = true;
+                        // Clear the old winner's grant even at an ordinary PINT queue.
+                        intData.setPintShuffleGrantCode(0);
                         intData.setPintPower(power);
                         intData.setPintUtilization(decodedUtilization);
                         intData.setHopId(hopId);
@@ -600,10 +602,11 @@ Packet *PintQueue::pullPacket(cGate *gate)
 
                     cSimpleModule::emit(pintDecodedUtilizationSignal, decodedUtilization);
                     cSimpleModule::emit(pintEncodedPowerSignal, static_cast<long>(power));
+                    processTelemetryExtension(tcpHeader, *intTag,
+                            tcpPayloadBytes, bandwidthBytesPerSecond, selectedBottleneck);
                 }
             }
         }
-        processTelemetryExtension(tcpHeader, tcpPayloadBytes, bandwidthBytesPerSecond, selectedBottleneck);
         packet->insertAtFront(tcpHeader);
     }
 
