@@ -30,6 +30,7 @@ class IntMetaData extends cObject
 	int pintPower; // Configurable-width utilization code; zero in exact mode
 	double pintUtilization; // Decoded simulation value, not additional modeled wire overhead
 	unsigned int pathDigest; // 32-bit order-sensitive OrbCC path fingerprint
+	bool pintUseOutputLinkId = false; // Simulator format discriminator for directed queue IDs
 	unsigned int queueingDelayCode; // 12-bit forward queue residence; legacy ACKs accumulate both directions here
 	unsigned int reverseQueueingDelayCode; // Additional 12-bit accumulator, present on split-delay MpORB ACKs only
 	bool separateQueueingDelay = false; // Simulator format discriminator, not another modeled wire field

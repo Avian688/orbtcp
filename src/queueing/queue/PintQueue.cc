@@ -544,7 +544,8 @@ Packet *PintQueue::pullPacket(cGate *gate)
                 // Neither ACK format replaces the forward bottleneck record.
                 if (tcpPayloadBytes > 0) {
                     bool selectedBottleneck = false;
-                    const int hopId = getParentModule()->getParentModule()->getId();
+                    const int hopId = intData.getPintUseOutputLinkId() ? getId() :
+                            getParentModule()->getParentModule()->getId();
                     const uint16_t power = encodePintUtilization(localUtilization);
                     const double decodedUtilization = pintBits == 0 ?
                             localUtilization : decodePintUtilization(power);
