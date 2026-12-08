@@ -53,7 +53,7 @@ simple PintQueue extends PacketQueue
         double pintInitialRtt @unit(s) = default(10ms);
         // Legacy INI compatibility only. U now uses min(1, elapsed / reference RTT).
         double alpha = default(0.03);
-        // With AvgRTT enabled, reference RTT is avgRtt (pintInitialRtt until valid).
+        // With AvgRTT enabled, the adaptive queue clock follows avgRtt up to 1 s.
         // Disable for the AvgRTT ablation. U then uses each packet's flow RTT,
         // with a per-flow EWMA clock; flow-count epochs use pintNoAverageRttInterval.
         bool pintUseAverageRtt = default(true);

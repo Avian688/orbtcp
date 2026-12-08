@@ -97,6 +97,7 @@ class PintQueue : public PacketQueue
 
     virtual void processMeasurementTimer();
     virtual void scheduleMeasurementTimer();
+    simtime_t getMeasurementInterval() const;
 
     virtual double getLinkBandwidthBytesPerSecond() const;
 

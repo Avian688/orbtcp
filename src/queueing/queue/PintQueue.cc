@@ -30,6 +30,8 @@ namespace queueing {
 
 Define_Module(PintQueue);
 
+static constexpr int MAX_ADAPTIVE_MEASUREMENT_SECONDS = 1;
+
 static Ptr<IntTag> getAttachedIntTagForUpdate(const Ptr<tcp::TcpHeader>& tcpHeader)
 {
     // INET 4.5 may return the pre-detach region tag on the first COW lookup;
@@ -107,8 +109,7 @@ void PintQueue::initialize(int stage)
     avgRtt = pintUseAverageRtt ?
             (fixedAvgRtt > SIMTIME_ZERO ? fixedAvgRtt : pintInitialRtt) :
             SIMTIME_ZERO;
-    measurementInterval = pintUseAverageRtt ?
-            avgRtt : pintNoAverageRttInterval;
+    measurementInterval = getMeasurementInterval();
     lastPintUpdate = SIMTIME_ZERO;
 
     if (flowCountSketchEnabled) {
@@ -202,9 +203,18 @@ void PintQueue::processMeasurementTimer()
     sumRttSquareByCwnd = 0;
     resetCompletedFlowCounters();
 
-    measurementInterval = pintUseAverageRtt ?
-            avgRtt : pintNoAverageRttInterval;
+    measurementInterval = getMeasurementInterval();
     scheduleMeasurementTimer();
+}
+
+simtime_t PintQueue::getMeasurementInterval() const
+{
+    if (!pintUseAverageRtt)
+        return pintNoAverageRttInterval;
+    // Bound the adaptive queue clock so a long RTT cannot freeze flow counts
+    // and U during recovery. A fixed RTT is an explicit experiment override.
+    return fixedAvgRtt > SIMTIME_ZERO ? fixedAvgRtt :
+            std::min(avgRtt, SimTime(MAX_ADAPTIVE_MEASUREMENT_SECONDS, SIMTIME_S));
 }
 
 void PintQueue::scheduleMeasurementTimer()
@@ -279,8 +289,7 @@ int PintQueue::getInitialPhaseFlowCount() const
 double PintQueue::updatePintUtilization(uint64_t payloadBytes, uint64_t queueBytes,
         double bandwidthBytesPerSecond, double flowRttSeconds, uint64_t flowId)
 {
-    const double rttSeconds = pintUseAverageRtt ?
-            (avgRtt > SIMTIME_ZERO ? avgRtt.dbl() : pintInitialRtt.dbl()) :
+    const double rttSeconds = pintUseAverageRtt ? measurementInterval.dbl() :
             (flowRttSeconds > 0 ? flowRttSeconds :
                     pintNoAverageRttInterval.dbl());
     const double payloadServiceTime = payloadBytes / bandwidthBytesPerSecond;
