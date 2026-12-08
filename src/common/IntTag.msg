@@ -38,6 +38,7 @@ class IntMetaData extends cObject
 	unsigned int pintInitialFlowCountCode; // Optional configurable-width S during startup
 	uint16_t pintShuffleGrantCode = 0; // Optional signed rate grant from the current PINT winner
 	uint32_t pintShuffleSerial; // Sender's transmission serial, echoed with the grant
+	bool pintShuffleBudgetClipped = false; // Opt-in simulator diagnostic, no modeled wire field
 }
 
 class IntTag extends TagBase
