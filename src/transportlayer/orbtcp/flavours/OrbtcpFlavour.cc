@@ -4,10 +4,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
 
-#include <algorithm> // min,max
-#include <cmath>
-#include <limits>
-#include <utility>
+#include <algorithm> // Algorithms for comparing, searching, and sorting
+#include <cmath>     // Mathematical functions and floating-point checks
+#include <limits>    // Limits and properties of numeric types
+#include <utility>   // General-purpose tools such as move, swap, and pair
 
 #include "inet/transportlayer/tcp/Tcp.h"
 #include "OrbtcpFlavour.h"
@@ -22,13 +22,14 @@ Register_Class(OrbtcpFlavour);
 
 namespace {
 
+// Keep the value in the uint32_t range to make the conversion safe.
 uint32_t clampWindow(double window)
 {
     if (!std::isfinite(window) || window <= 0)
         return 0;
 
-    return static_cast<uint32_t>(std::min(window,
-            static_cast<double>(std::numeric_limits<uint32_t>::max())));
+    const double maxWindow = std::numeric_limits<uint32_t>::max();
+    return static_cast<uint32_t>(std::min(window, maxWindow));
 }
 
 } // namespace
@@ -57,8 +58,7 @@ simsignal_t OrbtcpFlavour::sndMaxSignal = cComponent::registerSignal("sndMax");
 
 simsignal_t OrbtcpFlavour::recoveryPointSignal = cComponent::registerSignal("recoveryPoint");
 
-OrbtcpFlavour::OrbtcpFlavour() : OrbtcpFamily(),
-    state((OrbtcpStateVariables *&)TcpAlgorithm::state)
+OrbtcpFlavour::OrbtcpFlavour() : OrbtcpFamily(), state((OrbtcpStateVariables *&)TcpAlgorithm::state)
 {
 }
 
@@ -111,9 +111,12 @@ void OrbtcpFlavour::established(bool active)
     //state->snd_cwnd = state->B * state->T.dbl();
     state->snd_cwnd = 7300; //5 packets
     state->prevWnd = state->snd_cwnd;
-    dynamic_cast<OrbtcpConnection*>(conn)->changeIntersendingTime(0.000001); //do not pace intial packets as RTT is unknown
+    // Start with a short pacing interval while RTT is unknown.
+    dynamic_cast<OrbtcpConnection *>(conn)->changeIntersendingTime(0.000001);
     state->ssthresh = 73000;
-    connId = std::hash<std::string>{}(conn->localAddr.str() + "/" + std::to_string(conn->localPort) + "/" + conn->remoteAddr.str() + "/" + std::to_string(conn->remotePort));
+    const std::string localEndpoint = conn->localAddr.str() + "/" + std::to_string(conn->localPort);
+    const std::string remoteEndpoint = conn->remoteAddr.str() + "/" + std::to_string(conn->remotePort);
+    connId = std::hash<std::string>{}(localEndpoint + "/" + remoteEndpoint);
     initPackets = true;
     EV_DETAIL << "OrbTCP initial CWND is set to " << state->snd_cwnd << "\n";
     conn->emit(cwndLimitedSignal, false);
@@ -168,11 +171,13 @@ void OrbtcpFlavour::rttMeasurementComplete(simtime_t tSent, simtime_t tAcked)
 
     state->rexmit_timeout = rto;
 
-    dynamic_cast<TcpPacedConnection*>(conn)->setMinRtt(std::min(srtt, dynamic_cast<TcpPacedConnection*>(conn)->getMinRtt()));
+    auto *pacedConnection = dynamic_cast<TcpPacedConnection *>(conn);
+    pacedConnection->setMinRtt(std::min(srtt, pacedConnection->getMinRtt()));
 
     // record statistics
-    EV_DETAIL << "Measured RTT=" << (newRTT * 1000) << "ms, updated SRTT=" << (srtt * 1000)
-              << "ms, new RTO=" << (rto * 1000) << "ms\n";
+    const char *srttLabel = "ms, updated SRTT=";
+    const char *rtoLabel = "ms, new RTO=";
+    EV_DETAIL << "Measured RTT=" << newRTT * 1000 << srttLabel << srtt * 1000 << rtoLabel << rto * 1000 << "ms\n";
 
     rtt = newRTT;
 
@@ -254,7 +259,8 @@ void OrbtcpFlavour::receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVe
     auto pacedConn = dynamic_cast<TcpPacedConnection*>(conn);
 
     if (shouldEnterLossRecoveryOnDuplicateAck()) {
-        EV_INFO << "Reno on dupAcks == DUPTHRESH(=" << state->dupthresh << ": perform Fast Retransmit, and enter Fast Recovery:";
+        const char *action = ": perform Fast Retransmit, and enter Fast Recovery:";
+        EV_INFO << "Reno on dupAcks == DUPTHRESH(=" << state->dupthresh << action;
 
         if (state->sack_enabled) {
             // RFC 3517, page 6: "When a TCP sender receives the duplicate ACK corresponding to
@@ -277,7 +283,9 @@ void OrbtcpFlavour::receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVe
             // recovery phase (as described in section 5) MUST NOT be initiated
             // until HighACK is greater than or equal to the new value of
             // RecoveryPoint."
-            if ((state->recoveryPoint == 0 || seqGE(state->snd_una, state->recoveryPoint)) && !state->lossRecovery) { // HighACK = snd_una
+            const uint32_t recoveryPoint = state->recoveryPoint;
+            const bool canStartRecovery = recoveryPoint == 0 || seqGE(state->snd_una, recoveryPoint);
+            if (canStartRecovery && !state->lossRecovery) {
                 state->recoveryPoint = state->snd_max; // HighData = snd_max
                 state->lossRecovery = true;
                 conn->emit(recoveryPointSignal, state->recoveryPoint);
@@ -295,13 +303,12 @@ void OrbtcpFlavour::receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVe
         // Fast Retransmission: retransmit missing segment without waiting
         // for the REXMIT timer to expire
         // Do not restart REXMIT timer.
-        // Note: Restart of REXMIT timer on retransmission is not part of RFC 2581, however optional in RFC 3517 if sent during recovery.
+        // RFC 3517 makes restarting the REXMIT timer during recovery optional.
         // Resetting the REXMIT timer is discussed in RFC 2582/3782 (NewReno) and RFC 2988.
 
     }
     else if (state->lossRecovery && state->dupacks > state->dupthresh)
-        EV_DETAIL << "Additional duplicate ACK during RACK recovery; cwnd remains "
-                  << state->snd_cwnd << "\n";
+        EV_DETAIL << "Additional duplicate ACK during RACK recovery; cwnd remains " << state->snd_cwnd << "\n";
 
     if (state->lossRecovery) {
         conn->emit(cwndSignal, state->snd_cwnd);
@@ -359,51 +366,54 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
     uint16_t currentPathId = 0;
 
     if(intData.size() == state->L.size()){
-        for(size_t i = 0; i < intData.size(); i++){ //Start at front of queue. First item is first hop etc.
+        for(size_t i = 0; i < intData.size(); i++){
             const IntMetaData& intDataEntry = intData.at(i);
             double uPrime = 0;
             int hopId = intDataEntry.getHopId();
             currentPathId ^= static_cast<uint16_t>(hopId);
             if(i < state->L.size()) {
-                if(intDataEntry.getHopId() == state->L.at(i).getHopId() && intDataEntry.getAverageRtt() > 0) {
-                    const double sampleInterval = intDataEntry.getTs().dbl() - state->L.at(i).getTs().dbl();
+                const IntMetaData& previousHop = state->L.at(i);
+                const double averageRtt = intDataEntry.getAverageRtt();
+                if (hopId == previousHop.getHopId() && averageRtt > 0) {
+                    const double interval = intDataEntry.getTs().dbl() - previousHop.getTs().dbl();
                     const double bandwidth = intDataEntry.getB();
-                    if(sampleInterval <= 0 || bandwidth <= 0)
+                    if (interval <= 0 || bandwidth <= 0)
                         continue;
 
                     //std::bitset<1> b = (a1 ^= a2);
                     totalQueueingDelay +=(double)intDataEntry.getRxQlen()/bandwidth;
-                    //txRate is bytes observed at router between previous and current ACK packet subtracted from the timestamp of the previous and current ack. Equals estimated rate.
-                    double hopTxRate = (intDataEntry.getTxBytes() - state->L.at(i).getTxBytes())/sampleInterval;
-                    uPrime = (std::min(intDataEntry.getQLen(), state->L.at(i).getQLen())/(bandwidth*intDataEntry.getAverageRtt()))+(hopTxRate/bandwidth);
+                    const auto txBytes = intDataEntry.getTxBytes() - previousHop.getTxBytes();
+                    const double hopTxRate = txBytes / interval;
+                    const auto queuedBytes = std::min(intDataEntry.getQLen(), previousHop.getQLen());
+                    const double queueUtilization = queuedBytes / (bandwidth * averageRtt);
+                    uPrime = queueUtilization + hopTxRate / bandwidth;
 
-                    const double connectionCount = std::max(1.0,
-                            static_cast<double>(intDataEntry.getNumOfFlows()));
+                    const double reportedFlows = intDataEntry.getNumOfFlows();
+                    const double connectionCount = std::max(1.0, reportedFlows);
                     const double fairRate = bandwidth / connectionCount;
                     const double controlledFairRate = state->eta * fairRate;
-                    if (state->eta > 0 && controlledFairRate > 0 &&
-                            std::isfinite(controlledFairRate) &&
-                            std::isfinite(uPrime))
-                        measuredPathHopMetrics.push_back({hopId, uPrime, controlledFairRate,
-                                sampleInterval, intDataEntry.getAverageRtt(), bandwidth});
+                    const bool positiveRate = state->eta > 0 && controlledFairRate > 0;
+                    const bool validUtilization = std::isfinite(uPrime);
+                    if (positiveRate && std::isfinite(controlledFairRate) && validUtilization) {
+                        IntHopMetrics metrics{hopId, uPrime, controlledFairRate, interval, averageRtt, bandwidth};
+                        measuredPathHopMetrics.push_back(metrics);
+                    }
 
                     // Pick the most utilized hop, breaking ties by the smaller fair rate.
-                    const bool higherUtilization = uPrime > u;
-                    const bool tighterEqualUtilizationHop = foundBottleneck &&
-                            uPrime == u && fairRate < bottleneckFairRate;
-                    if(std::isfinite(uPrime) && std::isfinite(fairRate) &&
-                            (higherUtilization || tighterEqualUtilizationHop)) {
+                    const bool tiedUtilization = foundBottleneck && uPrime == u;
+                    const bool betterTie = tiedUtilization && fairRate < bottleneckFairRate;
+                    const bool betterHop = uPrime > u || betterTie;
+                    if (validUtilization && std::isfinite(fairRate) && betterHop) {
                         u = uPrime;
-                        tau = sampleInterval;
+                        tau = interval;
 
-                        bottleneckSharingFlows = intDataEntry.getNumOfFlows();
-                        bottleneckAverageRtt = intDataEntry.getAverageRtt();
-                        bottleneckRtt = sampleInterval;
+                        bottleneckSharingFlows = reportedFlows;
+                        bottleneckAverageRtt = averageRtt;
+                        bottleneckRtt = interval;
                         bottleneckTxRate = hopTxRate;
-                        bottleneckTxBytes = intDataEntry.getTxBytes() - state->L.at(i).getTxBytes();
+                        bottleneckTxBytes = txBytes;
                         bottleneckBandwidth = bandwidth;
-                        bottleneckInitialPhaseFlows = std::max(0,
-                                intDataEntry.getNumOfFlowsInInitialPhase());
+                        bottleneckInitialPhaseFlows = std::max(0, intDataEntry.getNumOfFlowsInInitialPhase());
                         bottleneckFairRate = fairRate;
                         currentBottleneckId = hopId;
                         foundBottleneck = true;
@@ -475,7 +485,8 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
     if(!firstRTT){
         if(!state->initialPhase){
             // After startup, base additive increase on the bottleneck fair-share window.
-            state->additiveIncrease = ((((bottleneckBandwidth)/state->sharingFlows) * rtt.dbl()) * state->additiveIncreasePercent);
+            const double fairWindow = (bottleneckBandwidth / state->sharingFlows) * rtt.dbl();
+            state->additiveIncrease = fairWindow * state->additiveIncreasePercent;
             state->ssthresh = 0;
         }
         else{
@@ -485,24 +496,18 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
             if (startupRtt <= SIMTIME_ZERO)
                 startupRtt = state->T;
 
-            const int initialPhaseFlows =
-                    std::max(1, state->initialPhaseSharingFlows);
+            const int initialPhaseFlows = std::max(1, state->initialPhaseSharingFlows);
             // N sets the fair-rate ceiling; S divides one link-wide 5% startup budget.
-            const double fairWindow = state->eta *
-                    (bottleneckBandwidth / state->sharingFlows) *
-                    startupRtt.dbl();
-            const double committedWindow = state->prevWnd > 0 ?
-                    state->prevWnd : state->snd_cwnd;
-            const double remainingWindow = std::max(0.0,
-                    fairWindow - committedWindow);
-            const double startupIncreaseBudget =
-                    (bottleneckBandwidth / initialPhaseFlows) *
-                    startupRtt.dbl() * state->additiveIncreasePercent;
+            const double targetRate = state->eta * (bottleneckBandwidth / state->sharingFlows);
+            const double fairWindow = targetRate * startupRtt.dbl();
+            const double committedWindow = state->prevWnd > 0 ? state->prevWnd : state->snd_cwnd;
+            const double remainingWindow = std::max(0.0, fairWindow - committedWindow);
+            const double startupRate = bottleneckBandwidth / initialPhaseFlows;
+            const double startupIncreaseBudget = startupRate * startupRtt.dbl() * state->additiveIncreasePercent;
+            const double startupIncrease = std::min(remainingWindow, startupIncreaseBudget);
 
             state->ssthresh = clampWindow(fairWindow);
-            state->additiveIncrease = state->u >= state->eta ? 0 :
-                    clampWindow(std::min(remainingWindow,
-                            startupIncreaseBudget));
+            state->additiveIncrease = state->u >= state->eta ? 0 : clampWindow(startupIncrease);
         }
     }
 
@@ -551,9 +556,8 @@ uint32_t OrbtcpFlavour::computeWnd(double u, bool updateWc)
     if(updateWc) {
         updateWindow = false;
         state->prevWnd = targetW;
-        if (state->initialPhase &&
-                (u >= state->eta ||
-                (state->ssthresh > 0 && targetW >= state->ssthresh)))
+        const bool reachedStartupWindow = state->ssthresh > 0 && targetW >= state->ssthresh;
+        if (state->initialPhase && (u >= state->eta || reachedStartupWindow))
             state->endInitialPhase = true;
         if(state->endInitialPhase){
             state->initialPhase = false;
@@ -572,8 +576,7 @@ bool OrbtcpFlavour::isCwndLimited() const
         return false;
 
     auto *pacedConnection = dynamic_cast<TcpPacedConnection *>(conn);
-    return pacedConnection != nullptr &&
-            pacedConnection->isCwndLimited(sendableCwnd);
+    return pacedConnection != nullptr && pacedConnection->isCwndLimited(sendableCwnd);
 }
 
 uint32_t OrbtcpFlavour::getSendableCwnd() const
@@ -597,20 +600,19 @@ uint32_t OrbtcpFlavour::limitCwndGrowth(uint32_t targetWnd, bool cwndLimited) co
 void OrbtcpFlavour::updatePacingInterval()
 {
     auto *pacedConnection = dynamic_cast<TcpPacedConnection *>(conn);
-    if (state == nullptr || pacedConnection == nullptr || state->snd_cwnd == 0 ||
-            state->snd_mss == 0 || state->srtt <= SIMTIME_ZERO)
+    if (state == nullptr || pacedConnection == nullptr)
+        return;
+    if (state->snd_cwnd == 0 || state->snd_mss == 0 || state->srtt <= SIMTIME_ZERO)
         return;
 
-    const double maxWindow = std::max<double>(
-            state->snd_cwnd, pacedConnection->getBytesInFlight());
+    const double maxWindow = std::max<double>(state->snd_cwnd, pacedConnection->getBytesInFlight());
     const double nominalBandwidth = maxWindow / state->srtt.dbl();
     if (!std::isfinite(nominalBandwidth) || nominalBandwidth <= 0)
         return;
 
     // Space full-sized segments at 1.2 times the nominal rate.
     const double paceSeconds = state->snd_mss / (1.2 * nominalBandwidth);
-    if (!std::isfinite(paceSeconds) || paceSeconds <= 0 ||
-            paceSeconds > SimTime::getMaxTime().dbl())
+    if (!std::isfinite(paceSeconds) || paceSeconds <= 0 || paceSeconds > SimTime::getMaxTime().dbl())
         return;
 
     simtime_t paceInterval = SimTime(paceSeconds);
@@ -654,8 +656,7 @@ void OrbtcpFlavour::processRexmitTimer(TcpEventCode &event) {
     if (event == TCP_E_ABORT)
         return;
 
-    EV_INFO << "Begin Slow Start: resetting cwnd to " << state->snd_cwnd
-                   << ", ssthresh=" << state->ssthresh << "\n";
+    EV_INFO << "Begin Slow Start: resetting cwnd to " << state->snd_cwnd << ", ssthresh=" << state->ssthresh << "\n";
 
     state->afterRto = true;
     dynamic_cast<OrbtcpConnection*>(conn)->cancelPaceTimer();
