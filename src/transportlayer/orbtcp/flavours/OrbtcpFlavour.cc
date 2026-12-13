@@ -104,8 +104,7 @@ void OrbtcpFlavour::initialize()
 
 void OrbtcpFlavour::established(bool active)
 {
-    //state->snd_cwnd = state->B * state->T.dbl();
-    state->snd_cwnd = 7300; //5 packets
+    state->snd_cwnd = state->snd_mss * 5; //5 packets
     state->prevWnd = state->snd_cwnd;
     // Start with a short pacing interval while RTT is unknown.
     dynamic_cast<OrbtcpConnection *>(conn)->changeIntersendingTime(0.000001);
