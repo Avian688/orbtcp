@@ -1,9 +1,3 @@
-//
-// Copyright (C) 2020 Marcel Marek
-//
-// SPDX-License-Identifier: LGPL-3.0-or-later
-//
-
 #include <algorithm> // Algorithms for comparing, searching, and sorting
 #include <cmath>     // Mathematical functions and floating-point checks
 #include <limits>    // Limits and properties of numeric types
