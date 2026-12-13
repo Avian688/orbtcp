@@ -91,6 +91,7 @@ class OrbtcpFlavour : public OrbtcpFamily
         return new OrbtcpStateVariables();
     }
 
+    /** Read OrbCC parameters and create the control timers. */
     virtual void initialize() override;
 
     /** Redefine what should happen on retransmission */
@@ -114,36 +115,48 @@ class OrbtcpFlavour : public OrbtcpFamily
     /** Update pacing only when the window and RTT define a finite positive rate. */
     virtual void updatePacingInterval();
 
+    /** Calculate the congestion window from utilization and commit it when requested. */
+    virtual uint32_t computeWnd(double u, bool updateWc);
+
+    /** Process INT feedback and return the smoothed bottleneck utilization. */
+    virtual double measureInflight(const IntDataVec& intData);
+
   public:
     /** Constructor */
     OrbtcpFlavour();
 
+    /** Cancel and release the control timers. */
     ~OrbtcpFlavour();
 
+    /** Set the initial congestion window and finish connection setup. */
     virtual void established(bool active) override;
 
+    /** Update RTT estimates and the retransmission timeout from a new sample. */
     virtual void rttMeasurementComplete(simtime_t tSent, simtime_t tAcked) override;
 
+    /** Process an advancing ACK and update the congestion window and pacing. */
     virtual void receivedDataAck(uint32_t firstSeqAcked, const IntDataVec& intData) override;
 
-    virtual uint32_t computeWnd(double u, bool updateWc);
-
-    virtual double measureInflight(const IntDataVec& intData);
-
+    /** Return the connection ID used by INT. */
     virtual size_t getConnId() override;
 
+    /** Return the selected bottleneck ID, or -1 if unknown. */
     virtual int getBottleneckId() const;
 
+    /** Return the smoothed round-trip time. */
     virtual simtime_t getRtt() override;
 
+    /** Return the smoothed estimate of RTT excluding queueing delay. */
     virtual simtime_t getEstimatedRtt() override;
 
     /** Redefine what should happen when dupAck was received, to add congestion window management */
 
     virtual void receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVec& intData) override;
 
+    /** Handle congestion-control and TCP timers. */
     virtual void processTimer(cMessage *timer, TcpEventCode& event) override;
 
+    /** Report whether the sender is waiting for its first RTT or in the initial phase. */
     virtual bool getInitialPhase() override;
 
     };

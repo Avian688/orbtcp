@@ -387,6 +387,7 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
                         measuredPathHopMetrics.push_back({hopId, uPrime, controlledFairRate,
                                 sampleInterval, intDataEntry.getAverageRtt(), bandwidth});
 
+                    // Pick the most utilized hop, breaking ties by the smaller fair rate.
                     const bool higherUtilization = uPrime > u;
                     const bool tighterEqualUtilizationHop = foundBottleneck &&
                             uPrime == u && fairRate < bottleneckFairRate;
@@ -466,12 +467,14 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
         state->u = u;
     }
 
+    // Smooth bottleneck utilization across successive feedback samples.
     state->u = (1-state->alpha)*state->u+state->alpha*u;
     conn->emit(alphaSignal, state->alpha);
     conn->emit(USignal, state->u);
 
     if(!firstRTT){
-        if(!state->initialPhase){ //slow start - more aggressive till max allowed share is reached
+        if(!state->initialPhase){
+            // After startup, base additive increase on the bottleneck fair-share window.
             state->additiveIncrease = ((((bottleneckBandwidth)/state->sharingFlows) * rtt.dbl()) * state->additiveIncreasePercent);
             state->ssthresh = 0;
         }
@@ -518,15 +521,22 @@ uint32_t OrbtcpFlavour::computeWnd(double u, bool updateWc)
 {
     // Fast reactions use the last committed window, so repeated ACKs cannot
     // compound the per-RTT additive increase.
-    const double committedWindow = state->prevWnd > 0 ?
-            state->prevWnd : state->snd_cwnd;
-    double targetWindow = u >= state->eta ?
-            committedWindow / (u / state->eta) + state->additiveIncrease :
-            committedWindow + state->additiveIncrease;
+    double targetWindow = state->snd_cwnd;
+    if (state->prevWnd > 0) {
+        targetWindow = state->prevWnd;
+    }
 
-    if (state->initialPhase && state->ssthresh > 0)
-        targetWindow = std::min(targetWindow,
-                static_cast<double>(state->ssthresh));
+    if (u >= state->eta) {
+        // Multiplicative decrease scales the window by eta / u.
+        targetWindow = targetWindow / (u / state->eta);
+    }
+
+    // Apply additive increase in both cases.
+    targetWindow += state->additiveIncrease;
+
+    if (state->initialPhase && state->ssthresh > 0) {
+        targetWindow = std::min(targetWindow, static_cast<double>(state->ssthresh));
+    }
 
     uint32_t targetW = clampWindow(targetWindow);
 
@@ -580,6 +590,7 @@ uint32_t OrbtcpFlavour::limitCwndGrowth(uint32_t targetWnd, bool cwndLimited) co
     if (state == nullptr || cwndLimited)
         return targetWnd;
 
+    // Allow the window to shrink even when the sender has spare window space.
     return std::min(targetWnd, state->snd_cwnd);
 }
 
@@ -596,6 +607,7 @@ void OrbtcpFlavour::updatePacingInterval()
     if (!std::isfinite(nominalBandwidth) || nominalBandwidth <= 0)
         return;
 
+    // Space full-sized segments at 1.2 times the nominal rate.
     const double paceSeconds = state->snd_mss / (1.2 * nominalBandwidth);
     if (!std::isfinite(paceSeconds) || paceSeconds <= 0 ||
             paceSeconds > SimTime::getMaxTime().dbl())
@@ -653,6 +665,7 @@ void OrbtcpFlavour::processRexmitTimer(TcpEventCode &event) {
 void OrbtcpFlavour::processTimer(cMessage *timer, TcpEventCode& event)
 {
     if(timer == reactTimer){
+        // Allow the next feedback update to commit a new window.
         updateWindow = true;
         pathChanged = false;
         if (state->srtt > SIMTIME_ZERO)
