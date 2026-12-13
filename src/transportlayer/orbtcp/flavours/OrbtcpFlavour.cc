@@ -15,7 +15,7 @@
 namespace inet {
 namespace tcp {
 
-#define MIN_REXMIT_TIMEOUT     0.2   // 1s
+#define MIN_REXMIT_TIMEOUT     0.2
 #define MAX_REXMIT_TIMEOUT     240   // 2 * MSL (RFC 1122)
 
 Register_Class(OrbtcpFlavour);
@@ -50,12 +50,9 @@ simsignal_t OrbtcpFlavour::avgEstimatedRttSignal = cComponent::registerSignal("a
 simsignal_t OrbtcpFlavour::alphaSignal = cComponent::registerSignal("alpha");
 simsignal_t OrbtcpFlavour::measuringInflightSignal = cComponent::registerSignal("measuringInflight");
 simsignal_t OrbtcpFlavour::txBytesSignal = cComponent::registerSignal("txBytes");
-
 simsignal_t OrbtcpFlavour::testRttSignal = cComponent::registerSignal("testRtt");
-
 simsignal_t OrbtcpFlavour::sndUnaSignal = cComponent::registerSignal("sndUna");
 simsignal_t OrbtcpFlavour::sndMaxSignal = cComponent::registerSignal("sndMax");
-
 simsignal_t OrbtcpFlavour::recoveryPointSignal = cComponent::registerSignal("recoveryPoint");
 
 OrbtcpFlavour::OrbtcpFlavour() : OrbtcpFamily(), state((OrbtcpStateVariables *&)TcpAlgorithm::state)
@@ -103,7 +100,6 @@ void OrbtcpFlavour::initialize()
     reactTimer = new cMessage("React Timer");
     initReactTimer = new cMessage("Init React Timer");
     updateWindow = false;
-    //updateNext = false;
 }
 
 void OrbtcpFlavour::established(bool active)
@@ -215,17 +211,6 @@ void OrbtcpFlavour::receivedDataAck(uint32_t firstSeqAcked, const IntDataVec& in
             EV_INFO << "Loss Recovery terminated.\n";
             state->lossRecovery = false;
         }
-        // RFC 3517, page 7: "(B) Upon receipt of an ACK that does not cover RecoveryPoint the
-        // following actions MUST be taken:
-        // (B.1) Use Update () to record the new SACK information conveyed
-        // by the incoming ACK.
-        //
-        // (B.2) Use SetPipe () to re-calculate the number of octets still
-        // in the network."
-        else {
-            // update of scoreboard (B.1) has already be done in readHeaderOptions()
-            //conn->setPipe();
-        }
         conn->emit(recoveryPointSignal, state->recoveryPoint);
         // Route changes can trigger recovery; still consume INT feedback so
         // OrbCC can install the new path state instead of freezing cwnd.
@@ -291,12 +276,7 @@ void OrbtcpFlavour::receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVe
                 conn->emit(recoveryPointSignal, state->recoveryPoint);
                 pacedConn->setSackedHeadLostIfRackDisabled();
                 pacedConn->updateInFlight();
-                //setRecoveryCongestionWindow();
-                //std::cout << "\n Entering Loss recovery - dup acks > dupthresh at simTime: " << simTime().dbl() << endl;
                 EV_DETAIL << " recoveryPoint=" << state->recoveryPoint;
-                //conn->rescheduleAt(simTime() + state->srtt.dbl(), reactTimer);
-
-                //sendData(false);
             }
         }
 
@@ -324,7 +304,6 @@ void OrbtcpFlavour::receivedDuplicateAck(uint32_t firstSeqAcked, const IntDataVe
         state->L = intData;
     }
     conn->emit(cwndSignal, state->snd_cwnd);
-    //state->lastUpdateSeq = state->snd_nxt;
     updatePacingInterval();
 
     sendData(false);
@@ -380,10 +359,10 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
                     if (interval <= 0 || bandwidth <= 0)
                         continue;
 
-                    //std::bitset<1> b = (a1 ^= a2);
                     totalQueueingDelay +=(double)intDataEntry.getRxQlen()/bandwidth;
                     const auto txBytes = intDataEntry.getTxBytes() - previousHop.getTxBytes();
                     const double hopTxRate = txBytes / interval;
+                    // Hop’s estimated utilization, including queue occupancy
                     const auto queuedBytes = std::min(intDataEntry.getQLen(), previousHop.getQLen());
                     const double queueUtilization = queuedBytes / (bandwidth * averageRtt);
                     uPrime = queueUtilization + hopTxRate / bandwidth;
@@ -439,7 +418,6 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
         pathHopMetrics.clear();
         state->L = intData;
         return 0;
-        //return state->u;
     }
 
     // A first or stale INT sample cannot define a rate interval yet. Do not
