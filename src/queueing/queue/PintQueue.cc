@@ -594,6 +594,7 @@ Packet *PintQueue::pullPacket(cGate *gate)
                         selectedBottleneck = true;
                         // Clear the old winner's grant even at an ordinary PINT queue.
                         intData.setPintShuffleGrantCode(0);
+                        intData.setPintMeanConnectionRate(0);
                         intData.setPintShuffleBudgetClipped(false);
                         intData.setPintPower(power);
                         intData.setPintUtilization(decodedUtilization);
