@@ -450,6 +450,7 @@ double OrbtcpFlavour::measureInflight(const IntDataVec& intData)
 
     // Smooth bottleneck utilization across successive feedback samples.
     state->u = (1-state->alpha)*state->u+state->alpha*u;
+
     conn->emit(alphaSignal, state->alpha);
     conn->emit(USignal, state->u);
 
