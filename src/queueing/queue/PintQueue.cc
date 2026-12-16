@@ -71,6 +71,7 @@ void PintQueue::initialize(int stage)
     fixedAvgRtt = par("fixedAvgRTTVal");
     pintInitialRtt = par("pintInitialRtt");
     pintNoAverageRttInterval = par("pintNoAverageRttInterval");
+    pintCountStartingSubflows = par("pintCountStartingSubflows");
     pintUseAverageRtt = par("pintUseAverageRtt");
     flowCountSketchEnabled = par("flowCountSketchEnabled");
     flowCardinalityBits = par("flowCardinalityBits");
@@ -445,15 +446,20 @@ void PintQueue::pushPacket(Packet *packet, cGate *gate)
                 }
             }
 
+            // MPTCP assigns each subflow its own port pair. Keep N keyed by
+            // connection, but split the startup budget across individual starters.
+            uint64_t starterId = flowId;
+            if (pintCountStartingSubflows && intTag->getInitialPhase())
+                starterId ^= (uint64_t(tcpHeader->getSrcPort()) << 16) | tcpHeader->getDestPort();
             if (flowCountSketchEnabled) {
                 markFlow(activeFlowBitmap, flowId);
                 if (intTag->getInitialPhase())
-                    markFlow(initialPhaseFlowBitmap, flowId);
+                    markFlow(initialPhaseFlowBitmap, starterId);
             }
             else {
                 activeFlowIds.insert(flowId);
                 if (intTag->getInitialPhase())
-                    initialPhaseFlowIds.insert(flowId);
+                    initialPhaseFlowIds.insert(starterId);
             }
 
             auto& intData = intTag->getIntDataForUpdate();

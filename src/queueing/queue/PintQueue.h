@@ -70,6 +70,7 @@ class PintQueue : public PacketQueue
     bool hasPintSample = false;
     bool telemetryActivitySinceLastTimer = false;
     bool flowCountSketchEnabled = true;
+    bool pintCountStartingSubflows = false;
     bool pintUseAverageRtt = true;
     bool pintAutoScaleEncoding = false;
 

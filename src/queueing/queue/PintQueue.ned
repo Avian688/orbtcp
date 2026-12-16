@@ -56,6 +56,7 @@ simple PintQueue extends PacketQueue
         // With AvgRTT enabled, the adaptive queue clock follows avgRtt up to 1 s.
         // Disable for the AvgRTT ablation. U then uses each packet's flow RTT,
         // with a per-flow EWMA clock; flow-count epochs use pintNoAverageRttInterval.
+        bool pintCountStartingSubflows = default(false); // Count distinct TCP starters within a connection
         bool pintUseAverageRtt = default(true);
         double pintNoAverageRttInterval @unit(s) = default(20ms);
 
