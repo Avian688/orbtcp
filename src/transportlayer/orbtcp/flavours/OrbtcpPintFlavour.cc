@@ -97,8 +97,12 @@ void OrbtcpPintFlavour::rackLossDetected()
 {
     state->initialPhase = false;
     state->endInitialPhase = false;
+    // Rebase only when recovery itself changed cwnd. Rebasing on every loss
+    // detection lets one congestion reading cut the window repeatedly.
+    const uint32_t previousWindow = state->snd_cwnd;
     OrbtcpFlavour::rackLossDetected();
-    state->prevWnd = state->snd_cwnd;
+    if (state->snd_cwnd != previousWindow)
+        state->prevWnd = state->snd_cwnd;
 }
 
 double OrbtcpPintFlavour::measureInflight(const IntDataVec& intData)
